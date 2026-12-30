@@ -1,10 +1,10 @@
+```kotlin
 package pl.karniszewo.opryski
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.Charset
@@ -79,8 +79,9 @@ private fun splitCsvLine(line: String, sep: Char): List<String> {
 }
 
 private fun parseSorCsvBytes(bytes: ByteArray): Map<String, SorProduct> {
+    val replacementChar = Char(0xFFFD)
     val utf8Text = String(bytes, Charsets.UTF_8)
-    val text = if (utf8Text.count { it == '\uFFFD' } > 5) {
+    val text = if (utf8Text.count { it == replacementChar } > 5) {
         String(bytes, Charset.forName("Windows-1250"))
     } else {
         utf8Text
@@ -154,4 +155,19 @@ suspend fun updateSorDatabaseFromGov(sorDao: SorDao): Int = withContext(Dispatch
 
     if (parsed.isEmpty()) {
         throw IllegalStateException(
-            "Nie udało się pobrać/
+            "Nie udało się pobrać/sparsować CSV ŚOR: ${lastError?.javaClass?.simpleName}: ${lastError?.message ?: "brak danych"}"
+        )
+    }
+
+    sorDao.clear()
+    sorDao.insertAll(parsed.values.toList())
+    parsed.size
+}
+
+private fun HttpURLConnection.useConnText(): String =
+    inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+private fun HttpURLConnection.useConnBytes(): ByteArray =
+    inputStream.use { it.readBytes() }
+
+```
