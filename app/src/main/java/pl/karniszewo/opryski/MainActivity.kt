@@ -174,6 +174,7 @@ fun OpryskiApp(db: AppDatabase) {
 @Composable
 fun SprayCard(record: SprayRecord, onDelete: () -> Unit) {
     val zuzycie = record.dawka * record.powierzchniaHa
+    val zuzycieTxt = String.format(Locale.US, "%.2f", zuzycie)
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
@@ -183,10 +184,10 @@ fun SprayCard(record: SprayRecord, onDelete: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Dawka: ${record.dawka}${record.jednostkaDawki} • ${record.powierzchniaHa} ha (razem:${"%.2f".format(zuzycie)})",
+                    "Dawka: ${record.dawka} ${record.jednostkaDawki} • ${record.powierzchniaHa} ha (razem: $zuzycieTxt)",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Text("Cel: ${record.przyczyna} \vert{} Zezw.:${record.nrZezwolenia}", style = MaterialTheme.typography.bodySmall)
+                Text("Cel: ${record.przyczyna} | Zezw.: ${record.nrZezwolenia}", style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "Usuń")
@@ -212,4 +213,185 @@ fun FieldsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(nazwa, { nazwa = it }, label = { Text("Nazwa pola *") }, singleLine = true)
-                Row(horizontalArrangement
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(nr, { nr = it }, label = { Text("Nr działki") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        ha, { ha = it },
+                        label = { Text("Ha *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.width(96.dp)
+                    )
+                }
+                Button(onClick = {
+                    val area = ha.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    if (nazwa.isNotBlank() && area > 0) {
+                        onAdd(FieldEntity(nazwa = nazwa.trim(), nrDzialki = nr.trim(), powierzchniaHa = area))
+                        nazwa = ""; nr = ""; ha = ""
+                    }
+                }) { Text("Dodaj pole") }
+
+                HorizontalDivider()
+                Column(modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    fields.forEach { f ->
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(f.displayLabel(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            IconButton(onClick = { onDelete(f) }) { Icon(Icons.Default.Delete, contentDescription = "Usuń pole") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddSprayDialog(
+    fields: List<FieldEntity>,
+    sorList: List<SorProduct>,
+    onDismiss: () -> Unit,
+    onSave: (SprayRecord) -> Unit
+) {
+    val now = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date()) }
+    var dataCzas by remember { mutableStateOf(now) }
+    var dzialka by remember { mutableStateOf("") }
+    var uprawa by remember { mutableStateOf("") }
+    var kodEppo by remember { mutableStateOf("") }
+    var srodek by remember { mutableStateOf("") }
+    var nrZezwolenia by remember { mutableStateOf("") }
+    var dawka by remember { mutableStateOf("") }
+    var jednostka by remember { mutableStateOf("l/ha") }
+    var powierzchnia by remember { mutableStateOf("") }
+    var przyczyna by remember { mutableStateOf("") }
+
+    var fieldExpanded by remember { mutableStateOf(false) }
+    var cropExpanded by remember { mutableStateOf(false) }
+    var sorExpanded by remember { mutableStateOf(false) }
+
+    val filteredSor = remember(srodek, sorList) {
+        if (srodek.isBlank()) sorList.take(20)
+        else sorList.filter { it.nazwa.contains(srodek, ignoreCase = true) }.take(20)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nowy zabieg") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(dataCzas, { dataCzas = it }, label = { Text("Data i godzina") }, singleLine = true)
+
+                ExposedDropdownMenuBox(expanded = fieldExpanded, onExpandedChange = { fieldExpanded = it }) {
+                    OutlinedTextField(
+                        value = dzialka,
+                        onValueChange = { dzialka = it },
+                        label = { Text("Pole / Działka *") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(fieldExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        singleLine = true
+                    )
+                    ExposedDropdownMenu(expanded = fieldExpanded, onDismissRequest = { fieldExpanded = false }) {
+                        fields.forEach { f ->
+                            DropdownMenuItem(
+                                text = { Text(f.displayLabel()) },
+                                onClick = {
+                                    dzialka = if (f.nrDzialki.isNotBlank()) "${f.nrDzialki} - ${f.nazwa}" else f.nazwa
+                                    powierzchnia = f.powierzchniaHa.toString()
+                                    fieldExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                ExposedDropdownMenuBox(expanded = cropExpanded, onExpandedChange = { cropExpanded = it }) {
+                    OutlinedTextField(
+                        value = uprawa,
+                        onValueChange = { uprawa = it },
+                        label = { Text("Uprawa (PL) *") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(cropExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        singleLine = true
+                    )
+                    ExposedDropdownMenu(expanded = cropExpanded, onDismissRequest = { cropExpanded = false }) {
+                        POLISH_CROPS.forEach { crop ->
+                            DropdownMenuItem(
+                                text = { Text("${crop.name} (${crop.eppo})") },
+                                onClick = {
+                                    uprawa = crop.name
+                                    kodEppo = crop.eppo
+                                    cropExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                ExposedDropdownMenuBox(expanded = sorExpanded, onExpandedChange = { sorExpanded = it }) {
+                    OutlinedTextField(
+                        value = srodek,
+                        onValueChange = { srodek = it; sorExpanded = true },
+                        label = { Text("Środek ŚOR (baza MRiRW) *") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(sorExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        singleLine = true
+                    )
+                    ExposedDropdownMenu(expanded = sorExpanded && filteredSor.isNotEmpty(), onDismissRequest = { sorExpanded = false }) {
+                        filteredSor.forEach { item ->
+                            DropdownMenuItem(
+                                text = { Text("${item.nazwa} (${item.nrZezwolenia})") },
+                                onClick = {
+                                    srodek = item.nazwa
+                                    nrZezwolenia = item.nrZezwolenia
+                                    sorExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(nrZezwolenia, { nrZezwolenia = it }, label = { Text("Nr zezwolenia *") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        dawka, { dawka = it }, label = { Text("Dawka *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(jednostka, { jednostka = it }, label = { Text("Jedn.") }, singleLine = true, modifier = Modifier.width(90.dp))
+                }
+                OutlinedTextField(
+                    powierzchnia, { powierzchnia = it }, label = { Text("Powierzchnia (ha) *") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true
+                )
+                OutlinedTextField(przyczyna, { przyczyna = it }, label = { Text("Przyczyna / Agrofag *") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val d = dawka.replace(",", ".").toDoubleOrNull() ?: 0.0
+                val p = powierzchnia.replace(",", ".").toDoubleOrNull() ?: 0.0
+                if (dzialka.isNotBlank() && uprawa.isNotBlank() && srodek.isNotBlank() && d > 0 && p > 0) {
+                    onSave(
+                        SprayRecord(
+                            dataCzas = dataCzas.trim(),
+                            dzialka = dzialka.trim(),
+                            uprawa = uprawa.trim(),
+                            kodEppo = kodEppo.trim(),
+                            srodekNazwa = srodek.trim(),
+                            nrZezwolenia = nrZezwolenia.trim(),
+                            dawka = d,
+                            jednostkaDawki = jednostka.trim().ifBlank { "l/ha" },
+                            powierzchniaHa = p,
+                            przyczyna = przyczyna.trim()
+                        )
+                    )
+                }
+            }) { Text("Zapisz") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj") } }
+    )
+}
