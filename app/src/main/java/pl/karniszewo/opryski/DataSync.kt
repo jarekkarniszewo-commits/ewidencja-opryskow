@@ -1,4 +1,3 @@
-```kotlin
 package pl.karniszewo.opryski
 
 import kotlinx.coroutines.Dispatchers
@@ -169,5 +168,3 @@ private fun HttpURLConnection.useConnText(): String =
 
 private fun HttpURLConnection.useConnBytes(): ByteArray =
     inputStream.use { it.readBytes() }
-
-```
